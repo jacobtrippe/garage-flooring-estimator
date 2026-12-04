@@ -87,7 +87,8 @@ export function EstimatesNewContent() {
     if (quoteType === "interior") return section.category === "interior" || section.category === "both";
     if (quoteType === "exterior") return section.category === "exterior" || section.category === "both";
     if (quoteType === "commercial") return section.category === "commercial";
-    return true; // "both"
+    // "both" = interior + exterior, never commercial
+    return section.category === "interior" || section.category === "exterior" || section.category === "both";
   });
 
   useEffect(() => {
@@ -812,16 +813,6 @@ export function EstimatesNewContent() {
                           onChange={(e) => setCommercialSqft(parseFloat(e.target.value) || 0)}
                           className="w-full border-2 rounded px-3 py-2 text-gray-900"
                           placeholder="Enter sqft"
-                        />
-                      </div>
-                      <div>
-                        <label className="font-semibold text-gray-700 block mb-2">Project Notes</label>
-                        <textarea
-                          value={commercialNotes}
-                          onChange={(e) => setCommercialNotes(e.target.value)}
-                          rows={5}
-                          className="w-full border-2 rounded px-3 py-2 text-gray-900 text-sm resize-y"
-                          placeholder="Describe timeline, work hours (overnight or daytime), coating design, and any other project details..."
                         />
                       </div>
                     </div>

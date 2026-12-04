@@ -116,7 +116,8 @@ export default function EstimateEditor() {
     if (quoteType === "interior") return section.category === "interior" || section.category === "both";
     if (quoteType === "exterior") return section.category === "exterior" || section.category === "both";
     if (quoteType === "commercial") return section.category === "commercial";
-    return true; // "both"
+    // "both" = interior + exterior, never commercial
+    return section.category === "interior" || section.category === "exterior" || section.category === "both";
   });
 
   useEffect(() => {
