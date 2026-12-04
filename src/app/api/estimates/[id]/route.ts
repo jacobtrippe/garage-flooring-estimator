@@ -48,7 +48,7 @@ export async function PUT(
   try {
     const { id } = await params;
     const body = await request.json();
-    const { items, totalPrice, status, signatureDataUrl, contractorSignatureDataUrl, installationDate, quoteType, exteriorSqft, commercialSqft, commercialNotes, approvedDiscount } = body;
+    const { items, totalPrice, status, signatureDataUrl, contractorSignatureDataUrl, installationDate, quoteType, exteriorSqft, commercialSqft, commercialNotes, approvedDiscount, naSections } = body;
 
     const updateData: any = {};
 
@@ -62,6 +62,7 @@ export async function PUT(
     if (commercialSqft !== undefined) updateData.commercialSqft = commercialSqft;
     if (commercialNotes !== undefined) updateData.commercialNotes = commercialNotes;
     if (approvedDiscount !== undefined) updateData.approvedDiscount = approvedDiscount;
+    if (naSections !== undefined) updateData.naSections = JSON.stringify(naSections);
 
     if (items && Array.isArray(items)) {
       updateData.items = {

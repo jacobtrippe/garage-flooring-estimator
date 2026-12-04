@@ -94,6 +94,7 @@ export default function EstimateEditor() {
   const [installationDate, setInstallationDate] = useState<string>('');
   const [jobPhotos, setJobPhotos] = useState<{ id: string; url: string }[]>([]);
   const [quoteType, setQuoteType] = useState<QuoteType>("interior");
+  const [naSections, setNaSections] = useState<Set<string>>(new Set());
   const [exteriorSqft, setExteriorSqft] = useState<number>(0);
   const [commercialSqft, setCommercialSqft] = useState<number>(0);
   const [commercialNotes, setCommercialNotes] = useState<string>('');
@@ -177,6 +178,12 @@ export default function EstimateEditor() {
         totalPrice: item.price,
       }));
       setSelectedItems(selected);
+
+      // Load N/A sections
+      try {
+        const naIds: string[] = JSON.parse((estimate as any).naSections || '[]');
+        setNaSections(new Set(naIds));
+      } catch { /* ignore parse errors */ }
     } catch (error) {
       console.error("Error fetching estimate:", error);
     }
@@ -250,6 +257,7 @@ export default function EstimateEditor() {
             commercialSqft: quoteType === "commercial" ? commercialSqft : null,
             commercialNotes: quoteType === "commercial" ? commercialNotes : null,
             approvedDiscount: quoteType === "commercial" ? 0 : approvedDiscount,
+            naSections: [...naSections],
           }),
         });
       }
@@ -328,6 +336,26 @@ export default function EstimateEditor() {
     }
   };
 
+  const handleNaToggle = (section: Section) => {
+    setNaSections((prev) => {
+      const next = new Set(prev);
+      if (next.has(section.id)) {
+        next.delete(section.id);
+      } else {
+        next.add(section.id);
+        setSelectedItems((items) =>
+          recalculateItems(
+            items.filter((item) => {
+              const p = sections.flatMap((s) => s.products).find((p) => p.id === item.productId);
+              return p?.sectionId !== section.id;
+            })
+          )
+        );
+      }
+      return next;
+    });
+  };
+
   const calculatePrice = (product: Product): number => {
     if (!customer) return 0;
     if (product.pricingType === "PER_SQFT") {
@@ -397,6 +425,9 @@ export default function EstimateEditor() {
       const newItems = selectedItems.filter((item) => item.productId !== product.id);
       setSelectedItems(recalculateItems(newItems));
     } else {
+      if (naSections.has(product.sectionId)) {
+        setNaSections((prev) => { const s = new Set(prev); s.delete(product.sectionId); return s; });
+      }
       let newItems = [...selectedItems];
 
       if (isCommercialSection && !isOvernightAddon) {
@@ -758,6 +789,30 @@ export default function EstimateEditor() {
                         );
                       })
                     )}
+                    {section.title !== "Discounts" && (() => {
+                      const isNa = naSections.has(section.id);
+                      return (
+                        <label
+                          className={`flex items-start p-3 border-2 rounded-md cursor-pointer transition ${
+                            isNa ? "bg-gray-50 border-gray-400" : "border-dashed border-gray-300 hover:border-gray-400"
+                          }`}
+                          onClick={() => handleNaToggle(section)}
+                        >
+                          <div className="mt-0.5 mr-3 flex-shrink-0">
+                            <div
+                              className="w-5 h-5 rounded-full border-2 flex items-center justify-center transition"
+                              style={{ borderColor: isNa ? '#6b7280' : '#d1d5db' }}
+                            >
+                              {isNa && <div className="w-2.5 h-2.5 rounded-full bg-gray-500" />}
+                            </div>
+                          </div>
+                          <div className="flex-1">
+                            <p className="font-semibold text-gray-500">N/A</p>
+                            <p className="text-xs text-gray-400 mt-0.5">Not applicable for this estimate</p>
+                          </div>
+                        </label>
+                      );
+                    })()}
                   </div>
                 </div>
               ))}

@@ -67,6 +67,7 @@ export function EstimatesNewContent() {
   const [commercialSqft, setCommercialSqft] = useState<number>(0);
   const [commercialNotes, setCommercialNotes] = useState<string>('');
   const [approvedDiscount, setApprovedDiscount] = useState<number>(0);
+  const [naSections, setNaSections] = useState<Set<string>>(new Set());
   const { status } = useSession();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -188,6 +189,7 @@ export function EstimatesNewContent() {
             commercialSqft: quoteType === "commercial" ? commercialSqft : null,
             commercialNotes: quoteType === "commercial" ? commercialNotes : null,
             approvedDiscount: quoteType === "commercial" ? 0 : approvedDiscount,
+            naSections: [...naSections],
           }),
         });
       } else if (selectedItems.length > 0 && customer) {
@@ -212,6 +214,7 @@ export function EstimatesNewContent() {
             commercialSqft: quoteType === "commercial" ? commercialSqft : null,
             commercialNotes: quoteType === "commercial" ? commercialNotes : null,
             approvedDiscount: quoteType === "commercial" ? 0 : approvedDiscount,
+            naSections: [...naSections],
           }),
         });
 
@@ -261,6 +264,7 @@ export function EstimatesNewContent() {
             commercialSqft: quoteType === "commercial" ? commercialSqft : null,
             commercialNotes: quoteType === "commercial" ? commercialNotes : null,
             approvedDiscount: quoteType === "commercial" ? 0 : approvedDiscount,
+            naSections: [...naSections],
           }),
         });
 
@@ -348,6 +352,10 @@ export function EstimatesNewContent() {
       const newItems = selectedItems.filter((item) => item.productId !== product.id);
       setSelectedItems(recalculateItems(newItems));
     } else {
+      // Clear N/A for this section when a real product is selected
+      if (naSections.has(product.sectionId)) {
+        setNaSections((prev) => { const s = new Set(prev); s.delete(product.sectionId); return s; });
+      }
       let newItems = [...selectedItems];
 
       if (isCommercialSection && !isOvernightAddon) {
@@ -384,6 +392,27 @@ export function EstimatesNewContent() {
     }
   };
 
+  const handleNaToggle = (section: Section) => {
+    setNaSections((prev) => {
+      const next = new Set(prev);
+      if (next.has(section.id)) {
+        next.delete(section.id);
+      } else {
+        next.add(section.id);
+        // Clear any products selected from this section
+        setSelectedItems((items) =>
+          recalculateItems(
+            items.filter((item) => {
+              const p = sections.flatMap((s) => s.products).find((p) => p.id === item.productId);
+              return p?.sectionId !== section.id;
+            })
+          )
+        );
+      }
+      return next;
+    });
+  };
+
   const areAllSectionsSelected = (): boolean => {
     return filteredSections.every((section) => {
       // Discounts section is optional - skip the requirement
@@ -391,6 +420,8 @@ export function EstimatesNewContent() {
         return true;
       }
 
+      // N/A counts as a valid selection
+      if (naSections.has(section.id)) return true;
       // All other sections require at least one selection
       return selectedItems.some((item) => {
         const product = section.products.find((p) => p.id === item.productId);
@@ -436,6 +467,7 @@ export function EstimatesNewContent() {
             commercialSqft: quoteType === "commercial" ? commercialSqft : null,
             commercialNotes: quoteType === "commercial" ? commercialNotes : null,
             approvedDiscount: quoteType === "commercial" ? 0 : approvedDiscount,
+            naSections: [...naSections],
           }),
         });
 
@@ -462,6 +494,7 @@ export function EstimatesNewContent() {
             commercialSqft: quoteType === "commercial" ? commercialSqft : null,
             commercialNotes: quoteType === "commercial" ? commercialNotes : null,
             approvedDiscount: quoteType === "commercial" ? 0 : approvedDiscount,
+            naSections: [...naSections],
           }),
         });
 
@@ -754,6 +787,30 @@ export function EstimatesNewContent() {
                         );
                       })
                     )}
+                    {section.title !== "Discounts" && (() => {
+                      const isNa = naSections.has(section.id);
+                      return (
+                        <label
+                          className={`flex items-start p-4 border-2 rounded-md cursor-pointer transition ${
+                            isNa ? "bg-gray-50 border-gray-400" : "border-dashed border-gray-300 hover:border-gray-400"
+                          }`}
+                          onClick={() => handleNaToggle(section)}
+                        >
+                          <div className="mt-0.5 mr-3 flex-shrink-0">
+                            <div
+                              className="w-5 h-5 rounded-full border-2 flex items-center justify-center transition"
+                              style={{ borderColor: isNa ? '#6b7280' : '#d1d5db' }}
+                            >
+                              {isNa && <div className="w-2.5 h-2.5 rounded-full bg-gray-500" />}
+                            </div>
+                          </div>
+                          <div className="flex-1">
+                            <p className="font-semibold text-gray-500">N/A</p>
+                            <p className="text-xs text-gray-400 mt-0.5">Not applicable for this estimate</p>
+                          </div>
+                        </label>
+                      );
+                    })()}
                   </div>
                 </div>
               ))}

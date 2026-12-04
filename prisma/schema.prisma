@@ -19,46 +19,47 @@ model Customer {
   garageSqft Float
   carPorts   Int
   notes      String     @default("")
-  priority   Boolean    @default(false)
   createdAt  DateTime   @default(now())
   updatedAt  DateTime   @updatedAt
+  priority   Boolean    @default(false)
   estimates  Estimate[]
 }
 
 model Estimate {
-  id                         String         @id @default(cuid())
+  id                         String          @id @default(cuid())
   customerId                 String
   totalPrice                 Float
-  status                     String         @default("draft")
+  status                     String          @default("draft")
   signatureDataUrl           String?
-  createdAt                  DateTime       @default(now())
-  updatedAt                  DateTime       @updatedAt
+  createdAt                  DateTime        @default(now())
+  updatedAt                  DateTime        @updatedAt
   pdfUrl                     String?
   installationDate           String?
   exteriorSqft               Float?
-  commercialSqft             Float?
-  quoteType                  String         @default("interior")
-  approvedDiscount           Float          @default(0)
+  quoteType                  String          @default("interior")
+  approvedDiscount           Float           @default(0)
   contractorSignatureDataUrl String?
-  signatureToken             String?        @unique
+  signatureToken             String?         @unique
   signatureTokenExpiresAt    DateTime?
   customerSignedAt           DateTime?
   agreementPdfUrl            String?
   estimatePdfUrl             String?
-  downPaymentReceived        Boolean        @default(false)
-  downPaymentReceivedAt      DateTime?
-  flakeType                  String?
   colorChosen                String?
-  topCoatType                String?
-  sealerType                 String?
-  storageRequired            Boolean        @default(false)
-  storageNotes               String?
-  commercialNotes            String?
-  materialsPurchased         Boolean        @default(false)
-  projectCompleted           Boolean        @default(false)
+  downPaymentReceived        Boolean         @default(false)
+  downPaymentReceivedAt      DateTime?
+  finalPaymentCollected      Boolean         @default(false)
+  flakeType                  String?
+  projectCompleted           Boolean         @default(false)
   projectCompletedAt         DateTime?
-  finalPaymentCollected      Boolean        @default(false)
-  customer                   Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  sealerType                 String?
+  storageNotes               String?
+  storageRequired            Boolean         @default(false)
+  topCoatType                String?
+  materialsPurchased         Boolean         @default(false)
+  commercialSqft             Float?
+  commercialNotes            String?
+  naSections                 String?         @default("[]")
+  customer                   Customer        @relation(fields: [customerId], references: [id], onDelete: Cascade)
   items                      EstimateItem[]
   photos                     EstimatePhoto[]
 }
