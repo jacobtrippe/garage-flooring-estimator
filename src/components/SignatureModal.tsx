@@ -6,6 +6,26 @@ import EstimatePDF from './EstimatePDF';
 import ServiceAgreementPDF from './ServiceAgreementPDF';
 import { pdf } from '@react-pdf/renderer';
 
+const Shell = ({ children, title, onBack, onClose }: { children: React.ReactNode; title: string; onBack?: () => void; onClose: () => void }) => (
+  <div className="fixed inset-0 bg-black bg-opacity-60 z-50 flex flex-col">
+    <div className="bg-[#2f2f30] px-4 py-3 flex items-center justify-between shrink-0">
+      <div className="flex items-center gap-3">
+        {onBack && (
+          <button onClick={onBack} className="text-gray-400 hover:text-white text-lg leading-none">←</button>
+        )}
+        <div>
+          <div className="text-white font-bold text-sm tracking-widest">PLATINUM INSTALLS</div>
+          <div className="text-gray-400 text-xs mt-0.5">{title}</div>
+        </div>
+      </div>
+      <button onClick={onClose} className="text-gray-400 hover:text-white text-2xl leading-none">×</button>
+    </div>
+    <div className="flex-1 overflow-y-auto bg-gray-100">
+      {children}
+    </div>
+  </div>
+);
+
 interface SignatureModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -39,7 +59,7 @@ interface SignatureModalProps {
   commercialNotes?: string;
 }
 
-type Step = 'photo' | 'date' | 'estimate-review' | 'agreement-review' | 'customer-sign' | 'contractor-sign';
+type Step = 'photo' | 'commercial-q1' | 'commercial-q2' | 'commercial-q3' | 'commercial-q4' | 'commercial-review' | 'date' | 'estimate-review' | 'agreement-review' | 'customer-sign' | 'contractor-sign';
 
 function formatDate(dateStr: string | undefined): string {
   if (!dateStr) return '';
@@ -79,11 +99,20 @@ export default function SignatureModal({
   const [saving, setSaving] = useState(false);
   const [dateInput, setDateInput] = useState<string>(installationDate || '');
   const [photos, setPhotos] = useState<{ id: string; url: string }[]>(initialJobPhotos ?? []);
+  const hasPhotos = (initialJobPhotos ?? []).length > 0;
   const [step, setStep] = useState<Step>(
-    preSignedSignatureDataUrl ? 'contractor-sign' : (initialJobPhotos ?? []).length > 0 ? 'date' : 'photo'
+    preSignedSignatureDataUrl ? 'contractor-sign' :
+    hasPhotos && quoteType === 'commercial' ? 'commercial-q1' :
+    hasPhotos ? 'date' : 'photo'
   );
   const [sendWithoutSignature, setSendWithoutSignature] = useState(false);
+  const [sendDeliveryMethod, setSendDeliveryMethod] = useState<'email' | 'sms'>('email');
+  const [sendPhone, setSendPhone] = useState<string>('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [commercialTimeline, setCommercialTimeline] = useState('');
+  const [commercialWorkHours, setCommercialWorkHours] = useState('');
+  const [commercialDesign, setCommercialDesign] = useState('');
+  const [commercialExtraNote, setCommercialExtraNote] = useState('');
 
   useEffect(() => {
     if (installationDate && !dateInput) {
@@ -105,13 +134,23 @@ export default function SignatureModal({
 
   // ── Business logic (unchanged) ──────────────────────────────────────────
 
+  const buildCommercialNotes = (): string => {
+    const parts: string[] = [];
+    if (commercialTimeline) parts.push(`Expected completion: ${commercialTimeline}`);
+    if (commercialWorkHours) parts.push(`Work schedule: ${commercialWorkHours}`);
+    if (commercialDesign) parts.push(`Design: ${commercialDesign}`);
+    if (commercialExtraNote) parts.push(commercialExtraNote);
+    return parts.join('\n');
+  };
+
   const handleSendWithoutSignature = async () => {
     setSaving(true);
+    const builtNotes = quoteType === 'commercial' ? buildCommercialNotes() : undefined;
     try {
       const res = await fetch(`/api/estimates/${estimateId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'sent' }),
+        body: JSON.stringify({ status: 'sent', ...(builtNotes !== undefined && { commercialNotes: builtNotes }) }),
       });
       if (!res.ok) { setSaving(false); alert('Failed to update estimate'); return; }
 
@@ -119,7 +158,7 @@ export default function SignatureModal({
         <EstimatePDF
           customer={customer} items={items} totalPrice={totalPrice}
           estimateId={estimateId} date={today} quoteType={quoteType}
-          exteriorSqft={exteriorSqft} commercialSqft={commercialSqft} commercialNotes={commercialNotes} itemCategories={itemCategories} approvedDiscount={approvedDiscount}
+          exteriorSqft={exteriorSqft} commercialSqft={commercialSqft} commercialNotes={builtNotes ?? commercialNotes} itemCategories={itemCategories} approvedDiscount={approvedDiscount}
         />
       ).toBlob();
 
@@ -129,15 +168,20 @@ export default function SignatureModal({
       const uploadRes = await fetch(`/api/estimates/${estimateId}/upload-pdf`, { method: 'POST', body: estimateFormData });
       if (!uploadRes.ok) { setSaving(false); alert('Failed to upload PDF'); return; }
 
-      const sendRes = await fetch(`/api/estimates/${estimateId}/send-pdf`, { method: 'POST' });
-      if (!sendRes.ok) { setSaving(false); alert('PDF uploaded, but failed to send email'); return; }
+      const sendRes = await fetch(`/api/estimates/${estimateId}/send-pdf`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deliveryMethod: sendDeliveryMethod, phone: sendPhone.trim() }),
+      });
+      if (!sendRes.ok) { setSaving(false); alert(sendDeliveryMethod === 'sms' ? 'PDF uploaded, but failed to send text' : 'PDF uploaded, but failed to send email'); return; }
 
       setSaving(false);
-      alert('Estimate sent to customer!');
+      alert(sendDeliveryMethod === 'sms' ? 'Estimate texted to customer!' : 'Estimate sent to customer!');
       onClose();
-    } catch {
+    } catch (err) {
       setSaving(false);
-      alert('Error sending estimate');
+      const msg = err instanceof Error ? err.message : String(err);
+      alert(`Error sending estimate: ${msg}`);
     }
   };
 
@@ -277,32 +321,14 @@ export default function SignatureModal({
   const handleClose = () => { setSignatureDataUrl(null); onClose(); };
 
   // ── Shared shell ────────────────────────────────────────────────────────
-
-  const Shell = ({ children, title, onBack }: { children: React.ReactNode; title: string; onBack?: () => void }) => (
-    <div className="fixed inset-0 bg-black bg-opacity-60 z-50 flex flex-col">
-      <div className="bg-[#2f2f30] px-4 py-3 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-3">
-          {onBack && (
-            <button onClick={onBack} className="text-gray-400 hover:text-white text-lg leading-none">←</button>
-          )}
-          <div>
-            <div className="text-white font-bold text-sm tracking-widest">PLATINUM INSTALLS</div>
-            <div className="text-gray-400 text-xs mt-0.5">{title}</div>
-          </div>
-        </div>
-        <button onClick={handleClose} className="text-gray-400 hover:text-white text-2xl leading-none">×</button>
-      </div>
-      <div className="flex-1 overflow-y-auto bg-gray-100">
-        {children}
-      </div>
-    </div>
-  );
+  // Shell is defined at module level (above this component) to prevent
+  // re-creation on each render, which would cause input focus loss on mobile.
 
   // ── Step: photo ─────────────────────────────────────────────────────────
 
   if (step === 'photo') {
     return (
-      <Shell title="Job Photos">
+      <Shell title="Job Photos" onClose={handleClose}>
         <div className="max-w-lg mx-auto px-4 py-6 space-y-4">
           <div className="bg-white rounded-xl shadow-sm p-5">
             <p className="text-sm text-gray-500 mb-4">Add at least one job site photo before proceeding.</p>
@@ -341,7 +367,7 @@ export default function SignatureModal({
           </div>
 
           <button
-            onClick={() => setStep('date')}
+            onClick={() => setStep(quoteType === 'commercial' ? 'commercial-q1' : 'date')}
             disabled={photos.length === 0 || uploadingPhoto}
             className="w-full bg-[#2f2f30] text-white py-4 rounded-xl font-semibold text-sm disabled:opacity-40"
           >
@@ -352,26 +378,245 @@ export default function SignatureModal({
     );
   }
 
+  // ── Steps: commercial questions ─────────────────────────────────────────
+
+  if (step === 'commercial-q1') {
+    return (
+      <Shell title="Project Details" onBack={() => setStep('photo')} onClose={handleClose}>
+        <div className="max-w-lg mx-auto px-4 py-6 space-y-4">
+          <div className="bg-white rounded-xl shadow-sm p-5 space-y-3">
+            <div className="text-xs font-bold uppercase tracking-widest text-gray-400">1 of 4</div>
+            <div className="text-base font-semibold text-gray-900">Expected time to complete project</div>
+            <input
+              type="text"
+              value={commercialTimeline}
+              onChange={(e) => setCommercialTimeline(e.target.value)}
+              placeholder="e.g. 2 days, 8 hours, 3 nights"
+              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-gray-900 focus:border-gray-800 focus:outline-none"
+            />
+          </div>
+          <div className="flex gap-3">
+            <button onClick={() => setStep('photo')} className="flex-1 bg-white border border-gray-300 text-gray-700 py-4 rounded-xl font-semibold text-sm">← Back</button>
+            <button onClick={() => setStep('commercial-q2')} className="flex-[2] bg-[#2f2f30] text-white py-4 rounded-xl font-semibold text-sm">Next →</button>
+          </div>
+        </div>
+      </Shell>
+    );
+  }
+
+  if (step === 'commercial-q2') {
+    return (
+      <Shell title="Project Details" onBack={() => setStep('commercial-q1')} onClose={handleClose}>
+        <div className="max-w-lg mx-auto px-4 py-6 space-y-4">
+          <div className="bg-white rounded-xl shadow-sm p-5 space-y-4">
+            <div className="text-xs font-bold uppercase tracking-widest text-gray-400">2 of 4</div>
+            <div className="text-base font-semibold text-gray-900">Overnight work or operating during typical daytime hours?</div>
+            <div className="flex flex-col gap-3">
+              <button
+                onClick={() => setCommercialWorkHours('Overnight work')}
+                className={`w-full py-4 rounded-xl font-semibold text-sm border-2 transition ${commercialWorkHours === 'Overnight work' ? 'bg-[#2f2f30] text-white border-[#2f2f30]' : 'bg-white text-gray-700 border-gray-200 hover:border-gray-400'}`}
+              >Overnight work</button>
+              <button
+                onClick={() => setCommercialWorkHours('Typical daytime hours')}
+                className={`w-full py-4 rounded-xl font-semibold text-sm border-2 transition ${commercialWorkHours === 'Typical daytime hours' ? 'bg-[#2f2f30] text-white border-[#2f2f30]' : 'bg-white text-gray-700 border-gray-200 hover:border-gray-400'}`}
+              >Typical daytime hours</button>
+            </div>
+          </div>
+          <div className="flex gap-3">
+            <button onClick={() => setStep('commercial-q1')} className="flex-1 bg-white border border-gray-300 text-gray-700 py-4 rounded-xl font-semibold text-sm">← Back</button>
+            <button
+              onClick={() => { if (!commercialWorkHours) { alert('Please select a work schedule'); return; } setStep('commercial-q3'); }}
+              className="flex-[2] bg-[#2f2f30] text-white py-4 rounded-xl font-semibold text-sm"
+            >Next →</button>
+          </div>
+        </div>
+      </Shell>
+    );
+  }
+
+  if (step === 'commercial-q3') {
+    return (
+      <Shell title="Project Details" onBack={() => setStep('commercial-q2')} onClose={handleClose}>
+        <div className="max-w-lg mx-auto px-4 py-6 space-y-4">
+          <div className="bg-white rounded-xl shadow-sm p-5 space-y-3">
+            <div className="text-xs font-bold uppercase tracking-widest text-gray-400">3 of 4</div>
+            <div className="text-base font-semibold text-gray-900">Description of design</div>
+            <textarea
+              value={commercialDesign}
+              onChange={(e) => setCommercialDesign(e.target.value)}
+              rows={4}
+              placeholder="e.g. Flake & polyaspartic system, charcoal base with medium flake, gloss top coat"
+              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-gray-900 focus:border-gray-800 focus:outline-none resize-none text-sm"
+            />
+          </div>
+          <div className="flex gap-3">
+            <button onClick={() => setStep('commercial-q2')} className="flex-1 bg-white border border-gray-300 text-gray-700 py-4 rounded-xl font-semibold text-sm">← Back</button>
+            <button onClick={() => setStep('commercial-q4')} className="flex-[2] bg-[#2f2f30] text-white py-4 rounded-xl font-semibold text-sm">Next →</button>
+          </div>
+        </div>
+      </Shell>
+    );
+  }
+
+  if (step === 'commercial-q4') {
+    return (
+      <Shell title="Project Details" onBack={() => setStep('commercial-q3')} onClose={handleClose}>
+        <div className="max-w-lg mx-auto px-4 py-6 space-y-4">
+          <div className="bg-white rounded-xl shadow-sm p-5 space-y-3">
+            <div className="text-xs font-bold uppercase tracking-widest text-gray-400">4 of 4 — Optional</div>
+            <div className="text-base font-semibold text-gray-900">Additional notes</div>
+            <textarea
+              value={commercialExtraNote}
+              onChange={(e) => setCommercialExtraNote(e.target.value)}
+              rows={5}
+              placeholder="Any other details to include in the proposal..."
+              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-gray-900 focus:border-gray-800 focus:outline-none resize-none text-sm"
+            />
+          </div>
+          <div className="flex gap-3">
+            <button onClick={() => setStep('commercial-q3')} className="flex-1 bg-white border border-gray-300 text-gray-700 py-4 rounded-xl font-semibold text-sm">← Back</button>
+            <button onClick={() => setStep('commercial-review')} className="flex-[2] bg-[#2f2f30] text-white py-4 rounded-xl font-semibold text-sm">Review Proposal →</button>
+          </div>
+        </div>
+      </Shell>
+    );
+  }
+
+  // ── Step: commercial-review ──────────────────────────────────────────────
+
+  if (step === 'commercial-review') {
+    const notes = buildCommercialNotes();
+    return (
+      <Shell title="Review Proposal" onBack={() => setStep('commercial-q4')} onClose={handleClose}>
+        <div className="max-w-2xl mx-auto px-4 py-6 space-y-4">
+
+          {/* Header */}
+          <div className="bg-[#2f2f30] rounded-xl p-5 text-white">
+            <div className="text-xs text-gray-400 tracking-widest uppercase mb-1">Commercial Proposal</div>
+            <div className="text-xl font-bold">Concrete Coating Proposal</div>
+            <div className="text-gray-400 text-xs mt-1">#{estimateId.slice(-8).toUpperCase()} · {today}</div>
+          </div>
+
+          {/* Customer */}
+          <div className="bg-white rounded-xl shadow-sm p-5">
+            <div className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">Prepared For</div>
+            <div className="font-semibold text-gray-900">{customer.name}</div>
+            <div className="text-sm text-gray-500 mt-1 space-y-0.5">
+              <div>{customer.street}</div>
+              <div>{customer.city}, {customer.state} {customer.zip}</div>
+              <div>{customer.phone}</div>
+              <div>{customer.email}</div>
+            </div>
+          </div>
+
+          {/* Project details from Q&A */}
+          {notes && (
+            <div className="bg-white rounded-xl shadow-sm p-5">
+              <div className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">Project Details</div>
+              <div className="text-sm text-gray-700 whitespace-pre-line">{notes}</div>
+            </div>
+          )}
+
+          {/* Scope */}
+          <div className="bg-white rounded-xl shadow-sm p-5">
+            <div className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">Scope of Work</div>
+            <ul className="text-sm text-gray-600 space-y-1.5">
+              {['Professional surface preparation and grinding','Crack and joint repair as needed','Commercial-grade concrete coating system','All labor and materials included','Final inspection and walk-through'].map(s => (
+                <li key={s} className="flex gap-2"><span className="text-gray-400 mt-0.5">•</span>{s}</li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Line items */}
+          <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+            <div className="px-5 pt-5 pb-2">
+              <div className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-1">Services</div>
+            </div>
+            <div className="divide-y divide-gray-100">
+              {items.map((item) => (
+                <div key={item.productId} className="flex justify-between items-center px-5 py-3">
+                  <span className="text-sm text-gray-700">{item.name}</span>
+                  <span className="text-sm font-medium tabular-nums text-gray-900">
+                    {item.totalPrice === 0 ? '' : item.totalPrice < 0 ? `-$${Math.abs(item.totalPrice).toFixed(2)}` : `$${item.totalPrice.toFixed(2)}`}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-between items-center px-5 py-4 border-t-2 border-gray-900">
+              <span className="font-bold text-gray-900 text-sm uppercase tracking-wide">Total</span>
+              <span className="text-2xl font-bold text-gray-900 tabular-nums">${totalPrice.toFixed(2)}</span>
+            </div>
+          </div>
+
+          {/* Payment */}
+          <div className="bg-white rounded-xl shadow-sm p-5">
+            <div className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">Payment Schedule</div>
+            <div className="space-y-2">
+              <div className="flex justify-between text-sm">
+                <span className="text-gray-500">Materials deposit (40%)</span>
+                <span className="font-semibold text-gray-900 tabular-nums">${(totalPrice * 0.4).toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between text-sm">
+                <span className="text-gray-500">Balance due at completion</span>
+                <span className="font-semibold text-gray-900 tabular-nums">${(totalPrice * 0.6).toFixed(2)}</span>
+              </div>
+            </div>
+          </div>
+
+          <button onClick={() => setStep('date')} className="w-full bg-[#2f2f30] text-white py-4 rounded-xl font-semibold text-sm">
+            Send Proposal →
+          </button>
+        </div>
+      </Shell>
+    );
+  }
+
   // ── Step: date ──────────────────────────────────────────────────────────
 
   if (step === 'date') {
     return (
-      <Shell title={quoteType === 'commercial' ? 'Send Proposal' : 'Installation Date'} onBack={() => setStep('photo')}>
+      <Shell title={quoteType === 'commercial' ? 'Send Proposal' : 'Installation Date'} onBack={() => setStep('photo')} onClose={handleClose}>
         <div className="max-w-lg mx-auto px-4 py-6 space-y-4">
           {quoteType === 'commercial' ? (
             <>
-              <div className="bg-white rounded-xl shadow-sm p-5">
-                <p className="text-sm text-gray-500 mb-3">This will send the commercial proposal to the customer for review.</p>
-                <div className="bg-gray-50 rounded-lg p-3">
-                  <div className="text-xs text-gray-400 mb-0.5">Sending to</div>
-                  <div className="font-semibold text-gray-900 text-sm">{customer.email}</div>
+              <div className="bg-white rounded-xl shadow-sm p-5 space-y-4">
+                <p className="text-sm text-gray-500">This will send the commercial proposal to the customer for review.</p>
+              <div>
+                <label className="text-xs font-bold uppercase tracking-widest text-gray-400 block mb-2">Send via</label>
+                <div className="flex rounded-lg border border-gray-200 overflow-hidden">
+                  <button
+                    onClick={() => setSendDeliveryMethod('email')}
+                    className={`flex-1 py-2.5 text-sm font-semibold transition ${sendDeliveryMethod === 'email' ? 'bg-[#2f2f30] text-white' : 'bg-white text-gray-600'}`}
+                  >Email</button>
+                  <button
+                    onClick={() => { setSendDeliveryMethod('sms'); if (!sendPhone) setSendPhone(customer.phone || ''); }}
+                    className={`flex-1 py-2.5 text-sm font-semibold transition border-l border-gray-200 ${sendDeliveryMethod === 'sms' ? 'bg-[#2f2f30] text-white' : 'bg-white text-gray-600'}`}
+                  >Text</button>
                 </div>
+              </div>
+              {sendDeliveryMethod === 'email' ? (
+                <div className="bg-gray-50 rounded-lg px-4 py-3 text-sm text-gray-700">
+                  Sending to <span className="font-semibold">{customer.email}</span>
+                </div>
+              ) : (
+                <div>
+                  <label className="text-xs font-bold uppercase tracking-widest text-gray-400 block mb-1">Phone number</label>
+                  <input
+                    type="tel"
+                    value={sendPhone}
+                    onChange={(e) => setSendPhone(e.target.value)}
+                    placeholder="(214) 555-1234"
+                    className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-gray-900 focus:border-gray-800 focus:outline-none"
+                  />
+                  <p className="text-xs text-gray-400 mt-1">Edit to send to a different number than on file</p>
+                </div>
+              )}
               </div>
               <div className="flex gap-3">
                 <button onClick={() => setStep('photo')} className="flex-1 bg-white border border-gray-300 text-gray-700 py-4 rounded-xl font-semibold text-sm">← Back</button>
                 <button
                   onClick={handleSendWithoutSignature}
-                  disabled={saving}
+                  disabled={saving || (sendDeliveryMethod === 'sms' && !sendPhone.trim())}
                   className="flex-[2] bg-[#2f2f30] text-white py-4 rounded-xl font-semibold text-sm disabled:opacity-50"
                 >{saving ? 'Sending…' : 'Send Proposal'}</button>
               </div>
@@ -409,18 +654,44 @@ export default function SignatureModal({
             </>
           ) : (
             <>
-              <div className="bg-white rounded-xl shadow-sm p-5">
-                <p className="text-sm text-gray-500 mb-3">This will send the estimate to the customer without requesting a signature.</p>
-                <div className="bg-gray-50 rounded-lg p-3">
-                  <div className="text-xs text-gray-400 mb-0.5">Sending to</div>
-                  <div className="font-semibold text-gray-900 text-sm">{customer.email}</div>
+              <div className="bg-white rounded-xl shadow-sm p-5 space-y-4">
+                <p className="text-sm text-gray-500">This will send the estimate without requesting a signature.</p>
+              <div>
+                <label className="text-xs font-bold uppercase tracking-widest text-gray-400 block mb-2">Send via</label>
+                <div className="flex rounded-lg border border-gray-200 overflow-hidden">
+                  <button
+                    onClick={() => setSendDeliveryMethod('email')}
+                    className={`flex-1 py-2.5 text-sm font-semibold transition ${sendDeliveryMethod === 'email' ? 'bg-[#2f2f30] text-white' : 'bg-white text-gray-600'}`}
+                  >Email</button>
+                  <button
+                    onClick={() => { setSendDeliveryMethod('sms'); if (!sendPhone) setSendPhone(customer.phone || ''); }}
+                    className={`flex-1 py-2.5 text-sm font-semibold transition border-l border-gray-200 ${sendDeliveryMethod === 'sms' ? 'bg-[#2f2f30] text-white' : 'bg-white text-gray-600'}`}
+                  >Text</button>
                 </div>
+              </div>
+              {sendDeliveryMethod === 'email' ? (
+                <div className="bg-gray-50 rounded-lg px-4 py-3 text-sm text-gray-700">
+                  Sending to <span className="font-semibold">{customer.email}</span>
+                </div>
+              ) : (
+                <div>
+                  <label className="text-xs font-bold uppercase tracking-widest text-gray-400 block mb-1">Phone number</label>
+                  <input
+                    type="tel"
+                    value={sendPhone}
+                    onChange={(e) => setSendPhone(e.target.value)}
+                    placeholder="(214) 555-1234"
+                    className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-gray-900 focus:border-gray-800 focus:outline-none"
+                  />
+                  <p className="text-xs text-gray-400 mt-1">Edit to send to a different number than on file</p>
+                </div>
+              )}
               </div>
               <div className="flex gap-3">
                 <button onClick={() => setSendWithoutSignature(false)} className="flex-1 bg-white border border-gray-300 text-gray-700 py-4 rounded-xl font-semibold text-sm">← Back</button>
                 <button
                   onClick={handleSendWithoutSignature}
-                  disabled={saving}
+                  disabled={saving || (sendDeliveryMethod === 'sms' && !sendPhone.trim())}
                   className="flex-[2] bg-[#2f2f30] text-white py-4 rounded-xl font-semibold text-sm disabled:opacity-50"
                 >{saving ? 'Sending…' : 'Send Estimate'}</button>
               </div>
@@ -442,7 +713,7 @@ export default function SignatureModal({
       : [];
 
     return (
-      <Shell title="Review Estimate" onBack={() => setStep('date')}>
+      <Shell title="Review Estimate" onBack={() => setStep('date')} onClose={handleClose}>
         <div className="max-w-2xl mx-auto px-4 py-6 space-y-4">
 
           {/* Proposal header */}
@@ -573,7 +844,7 @@ export default function SignatureModal({
 
   if (step === 'agreement-review') {
     return (
-      <Shell title="Service Agreement" onBack={() => setStep('estimate-review')}>
+      <Shell title="Service Agreement" onBack={() => setStep('estimate-review')} onClose={handleClose}>
         <div className="max-w-2xl mx-auto px-4 py-6 space-y-4">
           <div className="bg-white rounded-xl shadow-sm p-5">
             <div className="text-center border-b border-gray-200 pb-4 mb-4">
@@ -632,7 +903,7 @@ export default function SignatureModal({
 
   if (step === 'customer-sign') {
     return (
-      <Shell title="Customer Signature" onBack={() => setStep('agreement-review')}>
+      <Shell title="Customer Signature" onBack={() => setStep('agreement-review')} onClose={handleClose}>
         <div className="max-w-lg mx-auto px-4 py-6 space-y-4">
           <div className="bg-white rounded-xl shadow-sm p-5">
             <div className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-1">Signing as</div>
@@ -673,7 +944,7 @@ export default function SignatureModal({
 
   if (step === 'contractor-sign') {
     return (
-      <Shell title="Contractor Signature">
+      <Shell title="Contractor Signature" onClose={handleClose}>
         <div className="max-w-lg mx-auto px-4 py-6 space-y-4">
           {preSignedSignatureDataUrl && (
             <div className="bg-green-50 border border-green-200 rounded-xl px-4 py-3 text-sm text-green-800">

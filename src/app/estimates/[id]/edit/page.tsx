@@ -88,6 +88,8 @@ export default function EstimateEditor() {
   const [sendingRemoteSign, setSendingRemoteSign] = useState(false);
   const [remoteSignInstallationDate, setRemoteSignInstallationDate] = useState<string>('');
   const [remoteSigningUrl, setRemoteSigningUrl] = useState<string>('');
+  const [remoteSignDeliveryMethod, setRemoteSignDeliveryMethod] = useState<'email' | 'sms'>('email');
+  const [remoteSignPhone, setRemoteSignPhone] = useState<string>('');
   const [preSignedSignatureDataUrl, setPreSignedSignatureDataUrl] = useState<string | undefined>();
   const [installationDate, setInstallationDate] = useState<string>('');
   const [jobPhotos, setJobPhotos] = useState<{ id: string; url: string }[]>([]);
@@ -278,6 +280,11 @@ export default function EstimateEditor() {
       return;
     }
 
+    if (remoteSignDeliveryMethod === 'sms' && !remoteSignPhone.trim()) {
+      alert("Please enter a phone number");
+      return;
+    }
+
     setSendingRemoteSign(true);
     try {
       // First, save the installation date to the estimate
@@ -301,6 +308,8 @@ export default function EstimateEditor() {
           customerEmail: customer.email,
           customerName: customer.name,
           installationDate: remoteSignInstallationDate,
+          deliveryMethod: remoteSignDeliveryMethod,
+          phone: remoteSignPhone.trim(),
         }),
       });
 
@@ -906,12 +915,15 @@ export default function EstimateEditor() {
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
           <div className="bg-white rounded-lg shadow-xl max-w-md w-full mx-4">
             <div className="bg-gradient-to-r from-green-600 to-green-700 px-6 py-4">
-              <h2 className="text-xl font-bold text-white">Email Sent</h2>
+              <h2 className="text-xl font-bold text-white">Link Sent</h2>
             </div>
 
             <div className="p-6 space-y-4">
               <p className="text-gray-700">
-                A signing link was emailed to <strong>{customer?.email}</strong>. They can open it on any device to review and sign.
+                {remoteSignDeliveryMethod === 'sms'
+                  ? <>A signing link was texted to <strong>{remoteSignPhone}</strong>. They can tap it on any device to review and sign.</>
+                  : <>A signing link was emailed to <strong>{customer?.email}</strong>. They can open it on any device to review and sign.</>
+                }
               </p>
 
               <div className="bg-blue-50 border border-blue-200 rounded p-3 text-sm text-blue-700">
@@ -923,7 +935,7 @@ export default function EstimateEditor() {
               </div>
 
               <details className="text-sm">
-                <summary className="text-gray-500 cursor-pointer select-none">Copy link (if email doesn't arrive)</summary>
+                <summary className="text-gray-500 cursor-pointer select-none">Copy link</summary>
                 <div className="flex gap-2 mt-2">
                   <input
                     type="text"
@@ -947,6 +959,8 @@ export default function EstimateEditor() {
                 onClick={() => {
                   setRemoteSigningUrl('');
                   setRemoteSignInstallationDate('');
+                  setRemoteSignPhone('');
+                  setRemoteSignDeliveryMethod('email');
                 }}
                 className="w-full px-4 py-2 bg-green-600 text-white rounded font-medium hover:bg-green-700"
               >
@@ -965,9 +979,41 @@ export default function EstimateEditor() {
             </div>
 
             <div className="p-6 space-y-4">
-              <p className="text-gray-700">
-                A signing link will be sent to <strong>{customer.email}</strong> so they can review and sign the agreement remotely on any device.
-              </p>
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-2">Send via</label>
+                <div className="flex rounded-lg border border-gray-300 overflow-hidden">
+                  <button
+                    onClick={() => { setRemoteSignDeliveryMethod('email'); }}
+                    className={'flex-1 py-2 text-sm font-semibold transition ' + (remoteSignDeliveryMethod === 'email' ? 'bg-[#1B3A5C] text-white' : 'bg-white text-gray-600 hover:bg-gray-50')}
+                  >
+                    Email
+                  </button>
+                  <button
+                    onClick={() => { setRemoteSignDeliveryMethod('sms'); if (!remoteSignPhone) setRemoteSignPhone(customer.phone || ''); }}
+                    className={'flex-1 py-2 text-sm font-semibold transition border-l border-gray-300 ' + (remoteSignDeliveryMethod === 'sms' ? 'bg-[#1B3A5C] text-white' : 'bg-white text-gray-600 hover:bg-gray-50')}
+                  >
+                    Text
+                  </button>
+                </div>
+              </div>
+
+              {remoteSignDeliveryMethod === 'email' ? (
+                <div className="bg-gray-50 rounded-lg px-4 py-3 text-sm text-gray-700">
+                  Signing link will be emailed to <strong>{customer.email}</strong>
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-1">Phone number</label>
+                  <input
+                    type="tel"
+                    value={remoteSignPhone}
+                    onChange={(e) => setRemoteSignPhone(e.target.value)}
+                    placeholder="(214) 555-1234"
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent text-gray-900"
+                  />
+                  <p className="text-xs text-gray-500 mt-1">Edit if sending to a different number than on file</p>
+                </div>
+              )}
 
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-2">Installation Date *</label>
@@ -981,18 +1027,7 @@ export default function EstimateEditor() {
                 <p className="text-xs text-gray-500 mt-1">This date will be filled in on the agreement PDF</p>
               </div>
 
-              <div className="bg-blue-50 border border-blue-200 rounded p-4 text-sm text-blue-700">
-                <p className="font-semibold mb-2">What happens:</p>
-                <ul className="space-y-1 list-disc list-inside">
-                  <li>Customer receives an email with a secure link</li>
-                  <li>They open it on any device and review the agreement</li>
-                  <li>They draw their signature and submit</li>
-                  <li>You'll get an SMS notification when they sign</li>
-                  <li>Then you can sign from the app to complete it</li>
-                </ul>
-              </div>
-
-              <div className="flex gap-3 pt-4">
+              <div className="flex gap-3 pt-2">
                 <button
                   onClick={() => {
                     setShowRemoteSignModal(false);
@@ -1004,10 +1039,10 @@ export default function EstimateEditor() {
                 </button>
                 <button
                   onClick={handleSendRemoteSignature}
-                  disabled={sendingRemoteSign || !remoteSignInstallationDate}
+                  disabled={sendingRemoteSign || !remoteSignInstallationDate || (remoteSignDeliveryMethod === 'sms' && !remoteSignPhone.trim())}
                   className="flex-1 px-4 py-2 bg-green-600 text-white rounded font-medium hover:bg-green-700 disabled:opacity-50"
                 >
-                  {sendingRemoteSign ? "Sending..." : "Send Link"}
+                  {sendingRemoteSign ? "Sending..." : remoteSignDeliveryMethod === 'sms' ? "Send Text" : "Send Email"}
                 </button>
               </div>
             </div>

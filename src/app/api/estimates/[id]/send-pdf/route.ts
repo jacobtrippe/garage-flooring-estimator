@@ -5,6 +5,11 @@ import { requireAuth } from "@/lib/requireAuth";
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
+function toE164(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  return digits.length === 10 ? `+1${digits}` : `+${digits}`;
+}
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -13,6 +18,20 @@ export async function POST(
   if (authError) return authError;
   try {
     const { id } = await params;
+
+    // Parse optional body for delivery method override
+    let deliveryMethod = 'email';
+    let phone = '';
+    try {
+      const text = await request.text();
+      if (text) {
+        const body = JSON.parse(text);
+        deliveryMethod = body.deliveryMethod || 'email';
+        phone = body.phone || '';
+      }
+    } catch {
+      // No body — default to email
+    }
 
     const estimate = await prisma.estimate.findUnique({
       where: { id },
@@ -27,12 +46,51 @@ export async function POST(
       return NextResponse.json({ error: 'No customer found' }, { status: 400 });
     }
 
+    const emailTotal = estimate.items.reduce((sum, i) => sum + i.price, 0);
+
+    // ── SMS delivery ───────────────────────────────────────────────────────
+    if (deliveryMethod === 'sms') {
+      const accountSid = process.env.TWILIO_ACCOUNT_SID;
+      const authToken = process.env.TWILIO_AUTH_TOKEN;
+      const fromNumber = process.env.TWILIO_PHONE_NUMBER;
+
+      if (!phone) {
+        return NextResponse.json({ error: 'Phone number required for SMS delivery' }, { status: 400 });
+      }
+
+      if (!accountSid || !authToken || !fromNumber) {
+        return NextResponse.json({ error: 'SMS service not configured' }, { status: 500 });
+      }
+
+      const firstName = estimate.customer.name.split(' ')[0];
+      const toPhone = toE164(phone);
+      const smsBody = `Hi ${firstName}, your estimate from Platinum Installs is ready. Total: $${emailTotal.toFixed(2)}. Give us a call at (214) 813-7474 with any questions.`;
+
+      const twilioRes = await fetch(
+        `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages.json`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: new URLSearchParams({ From: fromNumber, To: toPhone, Body: smsBody }).toString(),
+        }
+      );
+
+      if (!twilioRes.ok) {
+        const err = await twilioRes.text();
+        console.error('Twilio SMS error:', err);
+        return NextResponse.json({ error: 'Failed to send SMS', details: err }, { status: 500 });
+      }
+
+      return NextResponse.json({ success: true, message: 'SMS sent successfully' });
+    }
+
+    // ── Email delivery (default) ───────────────────────────────────────────
     if (!estimate.estimatePdfUrl && !estimate.agreementPdfUrl && !estimate.pdfUrl) {
       return NextResponse.json({ error: 'PDF not ready' }, { status: 400 });
     }
-
-    // Sum items for the email total — more reliable than estimate.totalPrice which can be stale
-    const emailTotal = estimate.items.reduce((sum, i) => sum + i.price, 0);
 
     if (!resend) {
       return NextResponse.json(
@@ -41,17 +99,15 @@ export async function POST(
       );
     }
 
-    // Fetch both PDFs if available
     const attachments: Array<{ filename: string; content: Buffer }> = [];
 
     if (estimate.estimatePdfUrl) {
       try {
         const estimateRes = await fetch(estimate.estimatePdfUrl);
         if (estimateRes.ok) {
-          const estimateBuffer = await estimateRes.arrayBuffer();
           attachments.push({
             filename: `Estimate-${estimate.id.slice(-8)}.pdf`,
-            content: Buffer.from(estimateBuffer),
+            content: Buffer.from(await estimateRes.arrayBuffer()),
           });
         }
       } catch (err) {
@@ -63,10 +119,9 @@ export async function POST(
       try {
         const agreementRes = await fetch(estimate.agreementPdfUrl);
         if (agreementRes.ok) {
-          const agreementBuffer = await agreementRes.arrayBuffer();
           attachments.push({
             filename: `ServiceAgreement-${estimate.id.slice(-8)}.pdf`,
-            content: Buffer.from(agreementBuffer),
+            content: Buffer.from(await agreementRes.arrayBuffer()),
           });
         }
       } catch (err) {
@@ -74,15 +129,13 @@ export async function POST(
       }
     }
 
-    // Fallback to old pdfUrl if new fields aren't set
     if (attachments.length === 0 && estimate.pdfUrl) {
       try {
         const fallbackRes = await fetch(estimate.pdfUrl);
         if (fallbackRes.ok) {
-          const fallbackBuffer = await fallbackRes.arrayBuffer();
           attachments.push({
             filename: `Estimate-${estimate.id.slice(-8)}.pdf`,
-            content: Buffer.from(fallbackBuffer),
+            content: Buffer.from(await fallbackRes.arrayBuffer()),
           });
         }
       } catch (err) {
@@ -96,6 +149,7 @@ export async function POST(
 
     const { error: emailError } = await resend.emails.send({
       from: 'Platinum Installs <noreply@platinuminstallstx.com>',
+      replyTo: 'jtplatinstalls@gmail.com',
       to: estimate.customer.email,
       subject: estimate.quoteType === 'commercial'
         ? `Your Commercial Coating Proposal #${estimate.id.slice(-8).toUpperCase()}`
@@ -122,26 +176,17 @@ export async function POST(
           <p style="margin-top: 30px; font-size: 14px; color: #666;">Thank you for choosing Platinum Installs!</p>
         </div>
       `,
-      attachments: attachments,
+      attachments,
     });
 
     if (emailError) {
       console.error('Email send error:', emailError);
-      return NextResponse.json(
-        { error: 'Failed to send email', details: emailError },
-        { status: 500 }
-      );
+      return NextResponse.json({ error: 'Failed to send email', details: emailError }, { status: 500 });
     }
 
-    return NextResponse.json({
-      success: true,
-      message: 'Email sent successfully',
-    });
+    return NextResponse.json({ success: true, message: 'Email sent successfully' });
   } catch (error) {
     console.error('Send email error:', error);
-    return NextResponse.json(
-      { error: 'Failed to send email' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Failed to send email' }, { status: 500 });
   }
 }
