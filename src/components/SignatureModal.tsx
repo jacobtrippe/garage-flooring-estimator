@@ -107,7 +107,7 @@ export default function SignatureModal({
   );
   const [sendWithoutSignature, setSendWithoutSignature] = useState(false);
   const [sendDeliveryMethod, setSendDeliveryMethod] = useState<'email' | 'sms'>('email');
-  const [sendPhone, setSendPhone] = useState<string>('');
+  const [sendPhone, setSendPhone] = useState<string>(customer.phone || '');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [commercialTimeline, setCommercialTimeline] = useState('');
   const [commercialWorkHours, setCommercialWorkHours] = useState('');
