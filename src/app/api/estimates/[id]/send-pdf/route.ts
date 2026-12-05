@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { Resend } from 'resend';
 import { requireAuth } from "@/lib/requireAuth";
+import { sendSmsGateway } from '@/lib/sendSmsGateway';
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
@@ -45,29 +46,15 @@ export async function POST(
 
     const emailTotal = estimate.items.reduce((sum, i) => sum + i.price, 0);
 
-    // ── SMS delivery via email-to-SMS gateway (all carriers) ────────────
+    // ── SMS delivery via Gmail-to-carrier gateway ────────────────────────
     if (deliveryMethod === 'sms') {
       if (!phone) {
         return NextResponse.json({ error: 'Phone number required for SMS delivery' }, { status: 400 });
       }
 
-      if (!resend) {
-        return NextResponse.json({ error: 'Email service not configured' }, { status: 500 });
-      }
-
       const firstName = estimate.customer.name.split(' ')[0];
-      const digits = phone.replace(/\D/g, '');
-      const gateways = ['tmomail.net', 'txt.att.net', 'vtext.com', 'sms.cricketwireless.net', 'sms.myboostmobile.com'];
       const smsBody = `Hi ${firstName}, your estimate from Platinum Installs is ready. Total: $${emailTotal.toFixed(2)}. Call (214) 813-7474 with any questions.`;
-
-      await Promise.allSettled(gateways.map(gateway =>
-        resend!.emails.send({
-          from: 'Platinum Installs <noreply@platinuminstallstx.com>',
-          to: `${digits}@${gateway}`,
-          subject: '',
-          text: smsBody,
-        })
-      ));
+      await sendSmsGateway(phone, smsBody);
 
       return NextResponse.json({ success: true, message: 'Text sent successfully' });
     }

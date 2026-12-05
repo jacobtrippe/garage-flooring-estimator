@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { Resend } from 'resend';
+import { sendSmsGateway } from '@/lib/sendSmsGateway';
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
@@ -55,22 +56,9 @@ export async function POST(
       if (!phone) {
         return NextResponse.json({ error: 'Phone number required for SMS delivery' }, { status: 400 });
       }
-      if (!resend) {
-        return NextResponse.json({ error: 'Email service not configured' }, { status: 500 });
-      }
 
-      const digits = phone.replace(/\D/g, '');
-      const gateways = ['tmomail.net', 'txt.att.net', 'vtext.com', 'sms.cricketwireless.net', 'sms.myboostmobile.com'];
       const smsBody = `Hi ${firstName}, your estimate from Platinum Installs is ready. Tap to review and sign: ${signingUrl}`;
-
-      await Promise.allSettled(gateways.map(gateway =>
-        resend!.emails.send({
-          from: 'Platinum Installs <noreply@platinuminstallstx.com>',
-          to: `${digits}@${gateway}`,
-          subject: '',
-          text: smsBody,
-        })
-      ));
+      await sendSmsGateway(phone, smsBody);
       smsSent = true;
     } else {
       if (resend) {
