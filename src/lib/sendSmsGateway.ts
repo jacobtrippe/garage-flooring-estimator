@@ -22,6 +22,13 @@ async function getGmailAccessToken(): Promise<string> {
   return data.access_token;
 }
 
+const SUPPRESS_HEADERS = [
+  'Return-Path: <>',
+  'Auto-Submitted: auto-generated',
+  'Precedence: bulk',
+  'X-Auto-Response-Suppress: OOF, DR, NDR, RN, NRN',
+];
+
 function makeRawEmail(from: string, to: string, text: string, pdfBuffer?: Buffer, pdfFilename?: string): string {
   let raw: string;
 
@@ -32,6 +39,7 @@ function makeRawEmail(from: string, to: string, text: string, pdfBuffer?: Buffer
       `From: ${from}`,
       `To: ${to}`,
       'Subject: ',
+      ...SUPPRESS_HEADERS,
       'MIME-Version: 1.0',
       `Content-Type: multipart/mixed; boundary="${boundary}"`,
       '',
@@ -50,7 +58,7 @@ function makeRawEmail(from: string, to: string, text: string, pdfBuffer?: Buffer
       `--${boundary}--`,
     ].join('\r\n');
   } else {
-    raw = [`From: ${from}`, `To: ${to}`, 'Subject: ', 'Content-Type: text/plain', '', text].join('\r\n');
+    raw = [`From: ${from}`, `To: ${to}`, 'Subject: ', ...SUPPRESS_HEADERS, 'Content-Type: text/plain', '', text].join('\r\n');
   }
 
   return Buffer.from(raw).toString('base64url');
