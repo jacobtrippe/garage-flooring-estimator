@@ -54,17 +54,7 @@ export async function POST(
 
       const firstName = estimate.customer.name.split(' ')[0];
 
-      // Generate a short view URL using a signing token
-      const viewToken = Math.random().toString(36).substring(2, 14);
-      const tokenExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-      await prisma.estimate.update({
-        where: { id },
-        data: { signatureToken: viewToken, signatureTokenExpiresAt: tokenExpiry },
-      });
-      const baseUrl = process.env.NEXTAUTH_URL || 'https://platinum-installs-proposal.vercel.app';
-      const viewUrl = `${baseUrl}/sign/${viewToken}`;
-
-      const smsBody = `Hi ${firstName}, your proposal from Platinum Installs is ready. Total: $${emailTotal.toFixed(2)}. View: ${viewUrl}`;
+      const smsBody = `Hi ${firstName}, your proposal from Platinum Installs is ready. Total: $${emailTotal.toFixed(2)}. Call (214) 813-7474 with any questions.`;
 
       // Attempt to attach PDF as MMS (≤500KB); larger PDFs send link-only
       let pdfBuffer: Buffer | undefined;
