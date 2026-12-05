@@ -53,7 +53,10 @@ export async function POST(
       }
 
       const firstName = estimate.customer.name.split(' ')[0];
-      const smsBody = `Hi ${firstName}, your estimate from Platinum Installs is ready. Total: $${emailTotal.toFixed(2)}. Call (214) 813-7474 with any questions.`;
+      const pdfLink = estimate.estimatePdfUrl || estimate.pdfUrl || '';
+      const smsBody = pdfLink
+        ? `Hi ${firstName}, your estimate from Platinum Installs is ready. Total: $${emailTotal.toFixed(2)}. View: ${pdfLink} Call (214) 813-7474 with questions.`
+        : `Hi ${firstName}, your estimate from Platinum Installs is ready. Total: $${emailTotal.toFixed(2)}. Call (214) 813-7474 with any questions.`;
       await sendSmsGateway(phone, smsBody);
 
       return NextResponse.json({ success: true, message: 'Text sent successfully' });
