@@ -368,7 +368,8 @@ export default function EstimatePDF({
               <Text style={styles.customerName}>Jacob Trippe</Text>
               <Text style={styles.customerDetails}>Platinum Installs</Text>
               <Text style={styles.customerDetails}>(214) 813-7474</Text>
-              <Text style={styles.customerDetails}>jtplatinstalls.com</Text>
+              <Text style={styles.customerDetails}>jtplatinstalls@gmail.com</Text>
+              <Text style={styles.customerDetails}>platinuminstallstx.com</Text>
             </View>
           </View>
         </View>
@@ -508,8 +509,8 @@ export default function EstimatePDF({
         </View>
 
         <View style={{ padding: 20 }}>
-          {/* Scheduling & Payment */}
-          <View style={styles.paymentSection}>
+          {/* Scheduling & Payment — always starts on page 2 */}
+          <View break style={styles.paymentSection}>
             <Text style={styles.paymentTitle}>Scheduling & Payment</Text>
             <View style={styles.paymentRow}>
               <Text style={styles.paymentLabel}>{quoteType === "commercial" ? "Materials Deposit:" : "Deposit to Schedule:"}</Text>
