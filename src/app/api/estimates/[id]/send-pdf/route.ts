@@ -53,11 +53,33 @@ export async function POST(
       }
 
       const firstName = estimate.customer.name.split(' ')[0];
-      const pdfLink = estimate.estimatePdfUrl || estimate.pdfUrl || '';
-      const smsBody = pdfLink
-        ? `Hi ${firstName}, your estimate from Platinum Installs is ready. Total: $${emailTotal.toFixed(2)}. View: ${pdfLink} Call (214) 813-7474 with questions.`
-        : `Hi ${firstName}, your estimate from Platinum Installs is ready. Total: $${emailTotal.toFixed(2)}. Call (214) 813-7474 with any questions.`;
-      await sendSmsGateway(phone, smsBody);
+
+      // Generate a short view URL using a signing token
+      const viewToken = Math.random().toString(36).substring(2, 14);
+      const tokenExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      await prisma.estimate.update({
+        where: { id },
+        data: { signatureToken: viewToken, signatureTokenExpiresAt: tokenExpiry },
+      });
+      const baseUrl = process.env.NEXTAUTH_URL || 'https://platinum-installs-proposal.vercel.app';
+      const viewUrl = `${baseUrl}/sign/${viewToken}`;
+
+      const smsBody = `Hi ${firstName}, your proposal from Platinum Installs is ready. Total: $${emailTotal.toFixed(2)}. View: ${viewUrl}`;
+
+      // Attempt to attach PDF as MMS (≤500KB); larger PDFs send link-only
+      let pdfBuffer: Buffer | undefined;
+      const pdfUrl = estimate.estimatePdfUrl || estimate.pdfUrl;
+      if (pdfUrl) {
+        try {
+          const pdfRes = await fetch(pdfUrl);
+          if (pdfRes.ok) {
+            const buf = Buffer.from(await pdfRes.arrayBuffer());
+            if (buf.length <= 500 * 1024) pdfBuffer = buf;
+          }
+        } catch { /* fall back to link-only */ }
+      }
+
+      await sendSmsGateway(phone, smsBody, pdfBuffer, 'Proposal.pdf');
 
       return NextResponse.json({ success: true, message: 'Text sent successfully' });
     }

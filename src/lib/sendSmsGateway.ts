@@ -22,13 +22,42 @@ async function getGmailAccessToken(): Promise<string> {
   return data.access_token;
 }
 
-function makeRawEmail(from: string, to: string, text: string): string {
-  const raw = [`From: ${from}`, `To: ${to}`, 'Subject: ', 'Content-Type: text/plain', '', text].join('\r\n');
+function makeRawEmail(from: string, to: string, text: string, pdfBuffer?: Buffer, pdfFilename?: string): string {
+  let raw: string;
+
+  if (pdfBuffer && pdfFilename) {
+    const boundary = 'boundary' + Math.random().toString(36).substring(2, 10);
+    const pdfBase64 = pdfBuffer.toString('base64');
+    raw = [
+      `From: ${from}`,
+      `To: ${to}`,
+      'Subject: ',
+      'MIME-Version: 1.0',
+      `Content-Type: multipart/mixed; boundary="${boundary}"`,
+      '',
+      `--${boundary}`,
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      text,
+      '',
+      `--${boundary}`,
+      `Content-Type: application/pdf; name="${pdfFilename}"`,
+      'Content-Transfer-Encoding: base64',
+      `Content-Disposition: attachment; filename="${pdfFilename}"`,
+      '',
+      pdfBase64,
+      '',
+      `--${boundary}--`,
+    ].join('\r\n');
+  } else {
+    raw = [`From: ${from}`, `To: ${to}`, 'Subject: ', 'Content-Type: text/plain', '', text].join('\r\n');
+  }
+
   return Buffer.from(raw).toString('base64url');
 }
 
-async function sendViaGmailApi(accessToken: string, to: string, from: string, text: string): Promise<void> {
-  const raw = makeRawEmail(from, to, text);
+async function sendViaGmailApi(accessToken: string, to: string, from: string, text: string, pdfBuffer?: Buffer, pdfFilename?: string): Promise<void> {
+  const raw = makeRawEmail(from, to, text, pdfBuffer, pdfFilename);
   await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
     method: 'POST',
     headers: {
@@ -39,7 +68,7 @@ async function sendViaGmailApi(accessToken: string, to: string, from: string, te
   });
 }
 
-export async function sendSmsGateway(phone: string, message: string): Promise<void> {
+export async function sendSmsGateway(phone: string, message: string, pdfBuffer?: Buffer, pdfFilename?: string): Promise<void> {
   const clientId = process.env.GMAIL_CLIENT_ID;
   const clientSecret = process.env.GMAIL_CLIENT_SECRET;
   const refreshToken = process.env.GMAIL_REFRESH_TOKEN;
@@ -52,11 +81,15 @@ export async function sendSmsGateway(phone: string, message: string): Promise<vo
   const digits = phone.replace(/\D/g, '');
   if (digits.length < 10) throw new Error('Invalid phone number');
 
+  // MMS size limit ~500KB — fall back to text-only if PDF is too large
+  const pdf = pdfBuffer && pdfBuffer.length <= 500 * 1024 ? pdfBuffer : undefined;
+  const filename = pdf ? pdfFilename : undefined;
+
   const accessToken = await getGmailAccessToken();
 
   await Promise.allSettled(
     GATEWAYS.map(gateway =>
-      sendViaGmailApi(accessToken, `${digits}@${gateway}`, fromEmail, message)
+      sendViaGmailApi(accessToken, `${digits}@${gateway}`, fromEmail, message, pdf, filename)
     )
   );
 }
