@@ -5,11 +5,6 @@ import { requireAuth } from "@/lib/requireAuth";
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
-function toE164(phone: string): string {
-  const digits = phone.replace(/\D/g, '');
-  return digits.length === 10 ? `+1${digits}` : `+${digits}`;
-}
-
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -22,12 +17,14 @@ export async function POST(
     // Parse optional body for delivery method override
     let deliveryMethod = 'email';
     let phone = '';
+    let smsGateway = '';
     try {
       const text = await request.text();
       if (text) {
         const body = JSON.parse(text);
         deliveryMethod = body.deliveryMethod || 'email';
         phone = body.phone || '';
+        smsGateway = body.smsGateway || '';
       }
     } catch {
       // No body — default to email
@@ -48,43 +45,34 @@ export async function POST(
 
     const emailTotal = estimate.items.reduce((sum, i) => sum + i.price, 0);
 
-    // ── SMS delivery ───────────────────────────────────────────────────────
+    // ── SMS delivery via email-to-SMS gateway ─────────────────────────────
     if (deliveryMethod === 'sms') {
-      const accountSid = process.env.TWILIO_ACCOUNT_SID;
-      const authToken = process.env.TWILIO_AUTH_TOKEN;
-      const fromNumber = process.env.TWILIO_PHONE_NUMBER;
-
-      if (!phone) {
-        return NextResponse.json({ error: 'Phone number required for SMS delivery' }, { status: 400 });
+      if (!phone || !smsGateway) {
+        return NextResponse.json({ error: 'Phone and carrier required for SMS delivery' }, { status: 400 });
       }
 
-      if (!accountSid || !authToken || !fromNumber) {
-        return NextResponse.json({ error: 'SMS service not configured' }, { status: 500 });
+      if (!resend) {
+        return NextResponse.json({ error: 'Email service not configured' }, { status: 500 });
       }
 
       const firstName = estimate.customer.name.split(' ')[0];
-      const toPhone = toE164(phone);
-      const smsBody = `Hi ${firstName}, your estimate from Platinum Installs is ready. Total: $${emailTotal.toFixed(2)}. Give us a call at (214) 813-7474 with any questions.`;
+      const digits = phone.replace(/\D/g, '');
+      const toAddress = `${digits}@${smsGateway}`;
+      const smsBody = `Hi ${firstName}, your estimate from Platinum Installs is ready. Total: $${emailTotal.toFixed(2)}. Call (214) 813-7474 with any questions.`;
 
-      const twilioRes = await fetch(
-        `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages.json`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`,
-            'Content-Type': 'application/x-www-form-urlencoded',
-          },
-          body: new URLSearchParams({ From: fromNumber, To: toPhone, Body: smsBody }).toString(),
-        }
-      );
+      const { error: smsError } = await resend.emails.send({
+        from: 'Platinum Installs <noreply@platinuminstallstx.com>',
+        to: toAddress,
+        subject: '',
+        text: smsBody,
+      });
 
-      if (!twilioRes.ok) {
-        const err = await twilioRes.text();
-        console.error('Twilio SMS error:', err);
-        return NextResponse.json({ error: 'Failed to send SMS', details: err }, { status: 500 });
+      if (smsError) {
+        console.error('SMS gateway error:', smsError);
+        return NextResponse.json({ error: 'Failed to send text', details: smsError }, { status: 500 });
       }
 
-      return NextResponse.json({ success: true, message: 'SMS sent successfully' });
+      return NextResponse.json({ success: true, message: 'Text sent successfully' });
     }
 
     // ── Email delivery (default) ───────────────────────────────────────────

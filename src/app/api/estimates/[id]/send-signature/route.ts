@@ -20,11 +20,6 @@ function generateToken(customerName: string): string {
   return `${slug}-${random}`;
 }
 
-function toE164(phone: string): string {
-  const digits = phone.replace(/\D/g, '');
-  return digits.length === 10 ? `+1${digits}` : `+${digits}`;
-}
-
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -32,7 +27,7 @@ export async function POST(
   try {
     const { id } = await params;
     const body = await request.json();
-    const { installationDate, deliveryMethod = 'email', phone } = body;
+    const { installationDate, deliveryMethod = 'email', phone, smsGateway } = body;
 
     const estimate = await prisma.estimate.findUnique({
       where: { id },
@@ -48,10 +43,7 @@ export async function POST(
 
     await prisma.estimate.update({
       where: { id },
-      data: {
-        signatureToken: token,
-        signatureTokenExpiresAt: expiresAt,
-      },
+      data: { signatureToken: token, signatureTokenExpiresAt: expiresAt },
     });
 
     const signingUrl = `${process.env.NEXTAUTH_URL || 'http://localhost:3000'}/sign/${token}`;
@@ -60,37 +52,29 @@ export async function POST(
     let smsSent = false;
 
     if (deliveryMethod === 'sms') {
-      const accountSid = process.env.TWILIO_ACCOUNT_SID;
-      const authToken = process.env.TWILIO_AUTH_TOKEN;
-      const fromNumber = process.env.TWILIO_PHONE_NUMBER;
-
-      if (!phone) {
-        return NextResponse.json({ error: 'Phone number required for SMS delivery' }, { status: 400 });
+      if (!phone || !smsGateway) {
+        return NextResponse.json({ error: 'Phone and carrier required for SMS delivery' }, { status: 400 });
+      }
+      if (!resend) {
+        return NextResponse.json({ error: 'Email service not configured' }, { status: 500 });
       }
 
-      if (accountSid && authToken && fromNumber) {
-        const toPhone = toE164(phone);
-        const smsBody = `Hi ${firstName}, your estimate from Platinum Installs is ready. Tap to review and sign: ${signingUrl}`;
-        try {
-          const twilioRes = await fetch(
-            `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages.json`,
-            {
-              method: 'POST',
-              headers: {
-                Authorization: `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`,
-                'Content-Type': 'application/x-www-form-urlencoded',
-              },
-              body: new URLSearchParams({ From: fromNumber, To: toPhone, Body: smsBody }).toString(),
-            }
-          );
-          smsSent = twilioRes.ok;
-          if (!twilioRes.ok) console.error('Twilio SMS error:', await twilioRes.text());
-        } catch (err) {
-          console.error('Twilio SMS exception:', err);
-        }
-      } else {
-        return NextResponse.json({ error: 'SMS service not configured' }, { status: 500 });
+      const digits = phone.replace(/\D/g, '');
+      const toAddress = `${digits}@${smsGateway}`;
+      const smsBody = `Hi ${firstName}, your estimate from Platinum Installs is ready. Tap to review and sign: ${signingUrl}`;
+
+      const { error: smsError } = await resend.emails.send({
+        from: 'Platinum Installs <noreply@platinuminstallstx.com>',
+        to: toAddress,
+        subject: '',
+        text: smsBody,
+      });
+
+      if (smsError) {
+        console.error('SMS gateway error:', smsError);
+        return NextResponse.json({ error: 'Failed to send text', details: smsError }, { status: 500 });
       }
+      smsSent = true;
     } else {
       if (resend) {
         const { error: emailError } = await resend.emails.send({
@@ -116,7 +100,7 @@ export async function POST(
                       <td style="padding:32px;">
                         <p style="margin:0 0 16px;color:#333;font-size:16px;">Hi ${firstName},</p>
                         <p style="margin:0 0 24px;color:#555;font-size:15px;line-height:1.6;">
-                          Your estimate from Platinum Installs is ready for your review. Please click the button below to view the details and sign from any device — it only takes a minute.
+                          Your estimate from Platinum Installs is ready for your review. Please click the button below to view the details and sign from any device.
                         </p>
                         <table width="100%" cellpadding="0" cellspacing="0">
                           <tr>
@@ -146,7 +130,6 @@ export async function POST(
             </html>
           `,
         });
-
         if (emailError) {
           console.error('Signing link email error:', emailError);
         } else {
