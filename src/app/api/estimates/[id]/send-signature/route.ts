@@ -52,28 +52,25 @@ export async function POST(
     let smsSent = false;
 
     if (deliveryMethod === 'sms') {
-      if (!phone || !smsGateway) {
-        return NextResponse.json({ error: 'Phone and carrier required for SMS delivery' }, { status: 400 });
+      if (!phone) {
+        return NextResponse.json({ error: 'Phone number required for SMS delivery' }, { status: 400 });
       }
       if (!resend) {
         return NextResponse.json({ error: 'Email service not configured' }, { status: 500 });
       }
 
       const digits = phone.replace(/\D/g, '');
-      const toAddress = `${digits}@${smsGateway}`;
+      const gateways = ['tmomail.net', 'txt.att.net', 'vtext.com', 'sms.cricketwireless.net', 'sms.myboostmobile.com'];
       const smsBody = `Hi ${firstName}, your estimate from Platinum Installs is ready. Tap to review and sign: ${signingUrl}`;
 
-      const { error: smsError } = await resend.emails.send({
-        from: 'Platinum Installs <noreply@platinuminstallstx.com>',
-        to: toAddress,
-        subject: '',
-        text: smsBody,
-      });
-
-      if (smsError) {
-        console.error('SMS gateway error:', smsError);
-        return NextResponse.json({ error: 'Failed to send text', details: smsError }, { status: 500 });
-      }
+      await Promise.allSettled(gateways.map(gateway =>
+        resend!.emails.send({
+          from: 'Platinum Installs <noreply@platinuminstallstx.com>',
+          to: `${digits}@${gateway}`,
+          subject: '',
+          text: smsBody,
+        })
+      ));
       smsSent = true;
     } else {
       if (resend) {

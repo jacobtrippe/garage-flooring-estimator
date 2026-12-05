@@ -108,7 +108,6 @@ export default function SignatureModal({
   const [sendWithoutSignature, setSendWithoutSignature] = useState(false);
   const [sendDeliveryMethod, setSendDeliveryMethod] = useState<'email' | 'sms'>('email');
   const [sendPhone, setSendPhone] = useState<string>(customer.phone || '');
-  const [sendCarrier, setSendCarrier] = useState<string>('tmomail.net');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [commercialTimeline, setCommercialTimeline] = useState('');
   const [commercialWorkHours, setCommercialWorkHours] = useState('');
@@ -172,7 +171,7 @@ export default function SignatureModal({
       const sendRes = await fetch(`/api/estimates/${estimateId}/send-pdf`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deliveryMethod: sendDeliveryMethod, phone: sendPhone.trim(), smsGateway: sendCarrier }),
+        body: JSON.stringify({ deliveryMethod: sendDeliveryMethod, phone: sendPhone.trim() }),
       });
       if (!sendRes.ok) { setSaving(false); alert(sendDeliveryMethod === 'sms' ? 'PDF uploaded, but failed to send text' : 'PDF uploaded, but failed to send email'); return; }
 
@@ -610,20 +609,7 @@ export default function SignatureModal({
                     className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-gray-900 focus:border-gray-800 focus:outline-none"
                   />
                   <p className="text-xs text-gray-400 mt-1">Edit to send to a different number than on file</p>
-                                    <div className="mt-3">
-                    <label className="text-xs font-bold uppercase tracking-widest text-gray-400 block mb-1">Carrier</label>
-                    <select
-                      value={sendCarrier}
-                      onChange={(e) => setSendCarrier(e.target.value)}
-                      className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-gray-900 focus:border-gray-800 focus:outline-none"
-                    >
-                      <option value="tmomail.net">T-Mobile</option>
-                      <option value="txt.att.net">AT&T</option>
-                      <option value="vtext.com">Verizon</option>
-                      <option value="sms.cricketwireless.net">Cricket</option>
-                      <option value="sms.myboostmobile.com">Boost Mobile</option>
-                    </select>
-                  </div>
+                  
                 </div>
               )}
               </div>
@@ -699,20 +685,7 @@ export default function SignatureModal({
                     className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-gray-900 focus:border-gray-800 focus:outline-none"
                   />
                   <p className="text-xs text-gray-400 mt-1">Edit to send to a different number than on file</p>
-                                    <div className="mt-3">
-                    <label className="text-xs font-bold uppercase tracking-widest text-gray-400 block mb-1">Carrier</label>
-                    <select
-                      value={sendCarrier}
-                      onChange={(e) => setSendCarrier(e.target.value)}
-                      className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-gray-900 focus:border-gray-800 focus:outline-none"
-                    >
-                      <option value="tmomail.net">T-Mobile</option>
-                      <option value="txt.att.net">AT&T</option>
-                      <option value="vtext.com">Verizon</option>
-                      <option value="sms.cricketwireless.net">Cricket</option>
-                      <option value="sms.myboostmobile.com">Boost Mobile</option>
-                    </select>
-                  </div>
+                  
                 </div>
               )}
               </div>

@@ -90,7 +90,6 @@ export default function EstimateEditor() {
   const [remoteSigningUrl, setRemoteSigningUrl] = useState<string>('');
   const [remoteSignDeliveryMethod, setRemoteSignDeliveryMethod] = useState<'email' | 'sms'>('email');
   const [remoteSignPhone, setRemoteSignPhone] = useState<string>('');
-  const [remoteSignCarrier, setRemoteSignCarrier] = useState<string>('tmomail.net');
   const [preSignedSignatureDataUrl, setPreSignedSignatureDataUrl] = useState<string | undefined>();
   const [installationDate, setInstallationDate] = useState<string>('');
   const [jobPhotos, setJobPhotos] = useState<{ id: string; url: string }[]>([]);
@@ -319,7 +318,6 @@ export default function EstimateEditor() {
           installationDate: remoteSignInstallationDate,
           deliveryMethod: remoteSignDeliveryMethod,
           phone: remoteSignPhone.trim(),
-          smsGateway: remoteSignCarrier,
         }),
       });
 
@@ -1069,20 +1067,7 @@ export default function EstimateEditor() {
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent text-gray-900"
                   />
                   <p className="text-xs text-gray-500 mt-1">Edit if sending to a different number than on file</p>
-                  <div className="mt-2">
-                    <label className="block text-sm font-semibold text-gray-700 mb-1">Carrier</label>
-                    <select
-                      value={remoteSignCarrier}
-                      onChange={(e) => setRemoteSignCarrier(e.target.value)}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent text-gray-900"
-                    >
-                      <option value="tmomail.net">T-Mobile</option>
-                      <option value="txt.att.net">AT&T</option>
-                      <option value="vtext.com">Verizon</option>
-                      <option value="sms.cricketwireless.net">Cricket</option>
-                      <option value="sms.myboostmobile.com">Boost Mobile</option>
-                    </select>
-                  </div>
+
                 </div>
               )}
 
