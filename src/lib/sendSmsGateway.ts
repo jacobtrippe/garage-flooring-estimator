@@ -1,5 +1,3 @@
-import nodemailer from 'nodemailer';
-
 const GATEWAYS = [
   'tmomail.net',
   'txt.att.net',
@@ -8,32 +6,57 @@ const GATEWAYS = [
   'sms.myboostmobile.com',
 ];
 
-export async function sendSmsGateway(phone: string, message: string): Promise<void> {
-  const user = process.env.GMAIL_USER;
-  const pass = process.env.GMAIL_APP_PASSWORD;
+async function getGmailAccessToken(): Promise<string> {
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: process.env.GMAIL_CLIENT_ID!,
+      client_secret: process.env.GMAIL_CLIENT_SECRET!,
+      refresh_token: process.env.GMAIL_REFRESH_TOKEN!,
+      grant_type: 'refresh_token',
+    }),
+  });
+  const data = await res.json();
+  if (!data.access_token) throw new Error('Failed to get Gmail access token: ' + JSON.stringify(data));
+  return data.access_token;
+}
 
-  if (!user || !pass) {
-    throw new Error('GMAIL_USER or GMAIL_APP_PASSWORD not configured');
+function makeRawEmail(from: string, to: string, text: string): string {
+  const raw = [`From: ${from}`, `To: ${to}`, 'Subject: ', 'Content-Type: text/plain', '', text].join('\r\n');
+  return Buffer.from(raw).toString('base64url');
+}
+
+async function sendViaGmailApi(accessToken: string, to: string, from: string, text: string): Promise<void> {
+  const raw = makeRawEmail(from, to, text);
+  await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ raw }),
+  });
+}
+
+export async function sendSmsGateway(phone: string, message: string): Promise<void> {
+  const clientId = process.env.GMAIL_CLIENT_ID;
+  const clientSecret = process.env.GMAIL_CLIENT_SECRET;
+  const refreshToken = process.env.GMAIL_REFRESH_TOKEN;
+  const fromEmail = process.env.GMAIL_USER || 'jtplatinstalls@gmail.com';
+
+  if (!clientId || !clientSecret || !refreshToken) {
+    throw new Error('Gmail OAuth credentials not configured');
   }
 
   const digits = phone.replace(/\D/g, '');
-  if (digits.length < 10) {
-    throw new Error('Invalid phone number');
-  }
+  if (digits.length < 10) throw new Error('Invalid phone number');
 
-  const transporter = nodemailer.createTransport({
-    service: 'gmail',
-    auth: { user, pass },
-  });
+  const accessToken = await getGmailAccessToken();
 
   await Promise.allSettled(
     GATEWAYS.map(gateway =>
-      transporter.sendMail({
-        from: user,
-        to: `${digits}@${gateway}`,
-        subject: '',
-        text: message,
-      })
+      sendViaGmailApi(accessToken, `${digits}@${gateway}`, fromEmail, message)
     )
   );
 }
